@@ -1,0 +1,308 @@
+[
+  {
+    "Id": "TC01",
+    "TestCase": "Register account",
+    "ExpectedResult": "201; CUSTOMER account created with JWT",
+    "ActualResult": "userId=2; role=CUSTOMER; JWT present=True",
+    "HttpStatus": 201,
+    "Result": "PASS",
+    "ElapsedMs": 436
+  },
+  {
+    "Id": "TC02",
+    "TestCase": "Login",
+    "ExpectedResult": "200; JWT authenticates GET /auth/me",
+    "ActualResult": "JWT present=True; userId=2",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 328
+  },
+  {
+    "Id": "TC03",
+    "TestCase": "Use issued JWT",
+    "ExpectedResult": "200; authenticated profile is Player A",
+    "ActualResult": "id=2; role=CUSTOMER",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 39
+  },
+  {
+    "Id": "TC04",
+    "TestCase": "Reject incorrect password",
+    "ExpectedResult": "401; no JWT",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:35.2339008+07:00\",\"status\":400,\"error\":\"Bad Request\",\"message\":\"Invalid email or password\",\"path\":\"/api/auth/login\"}",
+    "HttpStatus": 400,
+    "Result": "FAIL",
+    "ElapsedMs": 446
+  },
+  {
+    "Id": "TC05",
+    "TestCase": "Reject duplicate email",
+    "ExpectedResult": "400 or 409; no second account",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:35.3670525+07:00\",\"status\":400,\"error\":\"Bad Request\",\"message\":\"Email is already registered\",\"path\":\"/api/auth/register\"}",
+    "HttpStatus": 400,
+    "Result": "PASS",
+    "ElapsedMs": 8
+  },
+  {
+    "Id": "TC06",
+    "TestCase": "Require authentication",
+    "ExpectedResult": "401 without JWT",
+    "ActualResult": "Anonymous request to own bookings",
+    "HttpStatus": 401,
+    "Result": "PASS",
+    "ElapsedMs": 35
+  },
+  {
+    "Id": "TC07",
+    "TestCase": "Deny player admin access",
+    "ExpectedResult": "403",
+    "ActualResult": "Player requested admin user list",
+    "HttpStatus": 403,
+    "Result": "PASS",
+    "ElapsedMs": 10
+  },
+  {
+    "Id": "TC08",
+    "TestCase": "Search fields",
+    "ExpectedResult": "200; search returns the matching test field",
+    "ActualResult": "Returned ids=15; expected fieldId=15",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 130
+  },
+  {
+    "Id": "TC09",
+    "TestCase": "Create booking",
+    "ExpectedResult": "201; PENDING; total price 200000",
+    "ActualResult": "bookingId=1; status=PENDING; totalPrice=200000",
+    "HttpStatus": 201,
+    "Result": "PASS",
+    "ElapsedMs": 304
+  },
+  {
+    "Id": "TC10",
+    "TestCase": "Reject overlapping booking",
+    "ExpectedResult": "400; overlapping request rejected",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:36.0818084+07:00\",\"status\":400,\"error\":\"Bad Request\",\"message\":\"Selected time slot is already booked\",\"path\":\"/api/bookings\"}",
+    "HttpStatus": 400,
+    "Result": "PASS",
+    "ElapsedMs": 53
+  },
+  {
+    "Id": "TC11",
+    "TestCase": "Deny cancelling another player booking",
+    "ExpectedResult": "403; booking remains PENDING",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:36.2153471+07:00\",\"status\":403,\"error\":\"Forbidden\",\"message\":\"You are not allowed to cancel this booking\",\"path\":\"/api/bookings/1/cancel\"}",
+    "HttpStatus": 403,
+    "Result": "PASS",
+    "ElapsedMs": 129
+  },
+  {
+    "Id": "TC12",
+    "TestCase": "Owner confirms booking",
+    "ExpectedResult": "200; CONFIRMED",
+    "ActualResult": "bookingId=1; status=CONFIRMED",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 107
+  },
+  {
+    "Id": "TC13",
+    "TestCase": "Cancel booking",
+    "ExpectedResult": "200; CANCELLED",
+    "ActualResult": "bookingId=1; status=CANCELLED",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 75
+  },
+  {
+    "Id": "TC14",
+    "TestCase": "Reuse cancelled time slot",
+    "ExpectedResult": "201; PENDING on released slot",
+    "ActualResult": "replacementId=2; status=PENDING",
+    "HttpStatus": 201,
+    "Result": "PASS",
+    "ElapsedMs": 19
+  },
+  {
+    "Id": "TC15",
+    "TestCase": "Admin confirms booking",
+    "ExpectedResult": "200; CONFIRMED",
+    "ActualResult": "id=2; status=CONFIRMED",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 34
+  },
+  {
+    "Id": "TC16",
+    "TestCase": "Admin rejects booking",
+    "ExpectedResult": "200; CANCELLED; reason saved",
+    "ActualResult": "id=3; status=CANCELLED; reason=Report: field maintenance",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 33
+  },
+  {
+    "Id": "TC17",
+    "TestCase": "Booking persistence and isolation",
+    "ExpectedResult": "200; rejected booking remains CANCELLED; no Player B booking",
+    "ActualResult": "Own ids=3,1; rejected state=CANCELLED",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 74
+  },
+  {
+    "Id": "TC18",
+    "TestCase": "Create match",
+    "ExpectedResult": "201; OPEN ranked match with host participant",
+    "ActualResult": "id=1; status=OPEN; ranked=True",
+    "HttpStatus": 201,
+    "Result": "PASS",
+    "ElapsedMs": 500
+  },
+  {
+    "Id": "TC19",
+    "TestCase": "Join match",
+    "ExpectedResult": "200; MATCHED; Player B joins",
+    "ActualResult": "status=MATCHED; participants=2,3",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 140
+  },
+  {
+    "Id": "TC20",
+    "TestCase": "Reject score before match starts",
+    "ExpectedResult": "400",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:37.2988138+07:00\",\"status\":400,\"error\":\"Bad Request\",\"message\":\"Chưa tới giờ thi đấu, chưa thể nhập tỉ số.\",\"path\":\"/api/matches/1/score/propose\"}",
+    "HttpStatus": 400,
+    "Result": "PASS",
+    "ElapsedMs": 30
+  },
+  {
+    "Id": "TC21",
+    "TestCase": "Propose match result",
+    "ExpectedResult": "200; PENDING_CONFIRMATION with score 3-1",
+    "ActualResult": "scoreStatus=PENDING_CONFIRMATION; proposed=3-1",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 33
+  },
+  {
+    "Id": "TC22",
+    "TestCase": "Reject self-confirming result",
+    "ExpectedResult": "400; submitter cannot confirm own score",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:37.5410181+07:00\",\"status\":400,\"error\":\"Bad Request\",\"message\":\"Người gửi tỉ số không thể tự xác nhận; cần đối thủ xác nhận.\",\"path\":\"/api/matches/1/score/confirm\"}",
+    "HttpStatus": 400,
+    "Result": "PASS",
+    "ElapsedMs": 35
+  },
+  {
+    "Id": "TC23",
+    "TestCase": "Opponent confirms result",
+    "ExpectedResult": "200; COMPLETED; confirmed score 3-1",
+    "ActualResult": "status=COMPLETED; scoreStatus=CONFIRMED; score=3-1",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 228
+  },
+  {
+    "Id": "TC24",
+    "TestCase": "Update sport Elo",
+    "ExpectedResult": "200; equal initial 1000 becomes 1016 / 984; 1 match each",
+    "ActualResult": "A Elo=1016, matches=1; B Elo=984, matches=1",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 64
+  },
+  {
+    "Id": "TC25",
+    "TestCase": "Reject duplicate score confirmation",
+    "ExpectedResult": "400; no second finalization",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:37.8609617+07:00\",\"status\":400,\"error\":\"Bad Request\",\"message\":\"Trận đấu hiện không có tỉ số đang chờ xác nhận.\",\"path\":\"/api/matches/1/score/confirm\"}",
+    "HttpStatus": 400,
+    "Result": "PASS",
+    "ElapsedMs": 8
+  },
+  {
+    "Id": "TC26",
+    "TestCase": "Deny chat before friendship",
+    "ExpectedResult": "403",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:37.9033796+07:00\",\"status\":403,\"error\":\"Forbidden\",\"message\":\"Hai tài khoản cần chấp nhận kết bạn trước khi trò chuyện.\",\"path\":\"/api/social/conversations/3/messages\"}",
+    "HttpStatus": 403,
+    "Result": "PASS",
+    "ElapsedMs": 38
+  },
+  {
+    "Id": "TC27",
+    "TestCase": "Send friend request",
+    "ExpectedResult": "200; PENDING request created",
+    "ActualResult": "requestId=1; status=PENDING",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 109
+  },
+  {
+    "Id": "TC28",
+    "TestCase": "Deny unrelated friend acceptance",
+    "ExpectedResult": "403",
+    "ActualResult": "{\"timestamp\":\"2026-11-26T13:15:38.0530881+07:00\",\"status\":403,\"error\":\"Forbidden\",\"message\":\"Bạn không thể xử lý lời mời này.\",\"path\":\"/api/social/requests/1/accept\"}",
+    "HttpStatus": 403,
+    "Result": "PASS",
+    "ElapsedMs": 34
+  },
+  {
+    "Id": "TC29",
+    "TestCase": "Accept friend request",
+    "ExpectedResult": "204",
+    "ActualResult": "Recipient accepts request",
+    "HttpStatus": 204,
+    "Result": "PASS",
+    "ElapsedMs": 31
+  },
+  {
+    "Id": "TC30",
+    "TestCase": "Send message",
+    "ExpectedResult": "200; message id and original content",
+    "ActualResult": "messageId=1; sender=2; content=Report 1795673729276: need one more player at 18:00",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 103
+  },
+  {
+    "Id": "TC31",
+    "TestCase": "Read persisted message as recipient",
+    "ExpectedResult": "200; same message id/content",
+    "ActualResult": "Message ids=1",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 56
+  },
+  {
+    "Id": "TC32",
+    "TestCase": "View notifications",
+    "ExpectedResult": "200; BOOKING, FRIEND_REQUEST and CHAT_MESSAGE notifications present",
+    "ActualResult": "Count=5; categories=CHAT_MESSAGE,FRIEND_REQUEST,MATCH,MATCH,BOOKING",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 54
+  },
+  {
+    "Id": "TC33",
+    "TestCase": "Mark notification read",
+    "ExpectedResult": "204",
+    "ActualResult": "notificationId=10",
+    "HttpStatus": 204,
+    "Result": "PASS",
+    "ElapsedMs": 42
+  },
+  {
+    "Id": "TC34",
+    "TestCase": "Persist read notification state",
+    "ExpectedResult": "200; isRead=true",
+    "ActualResult": "isRead=True",
+    "HttpStatus": 200,
+    "Result": "PASS",
+    "ElapsedMs": 8
+  }
+]

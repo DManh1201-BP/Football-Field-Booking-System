@@ -1,140 +1,108 @@
 # SportHub.API
 
-Backend chính của **SportHub 2.0**, được refactor từ phiên bản Java Spring Boot (`com.sporthub.*`) sang **C# / ASP.NET Core 8 Web API** và **Entity Framework Core (SQL Server)** theo kiến trúc phân tầng chuẩn.
+ASP.NET Core 8 Web API with EF Core SQL Server, JWT bearer authentication, BCrypt password hashing, Swagger, and background booking/match lifecycle processing.
 
-## Kiến trúc phân tầng (Layered Architecture)
+## Start the API
 
-```text
-HTTP Request → Controller → Service → Repository / EF Core → SQL Server
-                    ↕
-               DTOs ↔ Models
+Follow [the root quickstart](../../QUICKSTART.md) first. Its commands configure the coursework SQL login `sa / 123456`, JWT, and demo accounts. From the project root:
+
+```powershell
+$env:ConnectionStrings__DefaultConnection = 'Server=localhost;Database=SportHubDb;User Id=sa;Password=123456;MultipleActiveResultSets=True;TrustServerCertificate=True'
+dotnet restore Backend/SportHub.API/SportHub.API.csproj
+dotnet run --project Backend/SportHub.API/SportHub.API.csproj --launch-profile http
 ```
 
-```text
-Backend/SportHub.API/
-├── Controllers/                  # Tầng API điều phối HTTP request/response
-│   ├── AuthController.cs         # Đăng ký, đăng nhập JWT, thông tin tài khoản (/api/auth)
-│   ├── FieldController.cs        # CRUD sân, lọc/tìm kiếm, upload ảnh sân (/api/fields)
-│   ├── BookingController.cs      # Đặt sân chống trùng lịch, giữ chỗ, huỷ lịch (/api/bookings)
-│   ├── AdminController.cs        # Quản trị booking & thống kê doanh thu (/api/admin)
-│   ├── MatchController.cs        # Trận giao lưu/thách đấu & bảng xếp hạng Elo (/api/matches)
-│   └── ClaimsPrincipalExtensions.cs
-├── Models/                       # Entity ánh xạ bảng SQL Server qua EF Core
-│   ├── User.cs
-│   ├── UserRole.cs
-│   ├── Field.cs
-│   ├── Booking.cs
-│   └── Match.cs
-├── Data/                         # DbContext & khởi tạo dữ liệu mẫu môi trường Dev
-│   ├── SportHubDbContext.cs
-│   └── DbInitializer.cs
-├── DTOs/                         # Data Transfer Objects & DataAnnotations Validation
-│   ├── FieldDto.cs
-│   ├── BookingCreateDto.cs
-│   ├── MatchCreateDto.cs
-│   ├── AuthDtos.cs
-│   ├── AdminRevenueSummaryResponseDto.cs
-│   └── ApiErrorResponseDto.cs
-├── Repositories/                 # Tầng truy vấn dữ liệu (Repository Pattern)
-│   ├── IFieldRepository.cs & FieldRepository.cs
-│   ├── IUserRepository.cs & UserRepository.cs
-│   ├── IBookingRepository.cs & BookingRepository.cs
-│   └── IMatchRepository.cs & MatchRepository.cs
-├── Services/                     # Tầng xử lý nghiệp vụ & bảo mật JWT/BCrypt
-│   ├── IFieldService.cs & FieldService.cs
-│   ├── IAuthService.cs & AuthService.cs
-│   ├── IBookingService.cs & BookingService.cs
-│   ├── IAdminService.cs & AdminService.cs
-│   ├── IMatchService.cs & MatchService.cs
-│   ├── IJwtService.cs & JwtService.cs
-│   └── IPasswordHasher.cs & LegacyAwarePasswordHasher.cs
-├── Middleware/                   # Xử lý ngoại lệ tập trung & chuẩn hóa JSON TimeOnly
-│   ├── ApiExceptionMiddleware.cs
-│   └── FlexibleTimeOnlyJsonConverter.cs
-├── wwwroot/uploads/fields/       # Lưu trữ ảnh sân upload tĩnh
-├── appsettings.json
-├── appsettings.Development.json
-├── Program.cs                    # Điểm khởi chạy, DI Container, Auth, CORS, Swagger
-└── SportHub.API.csproj
-```
+The HTTP profile sets Development and listens on `http://localhost:8081`. Swagger is at `/swagger`. Both `/api/health` and `/api/fields/health` are process/status endpoints; use `/api/fields` to exercise database access.
 
-## Cấu hình bảo mật & Khởi chạy
+## Configuration behavior
 
-1. Cấu hình connection string và JWT key bằng User Secrets hoặc biến môi trường; không lưu thông tin thật trong Git.
-2. Khởi chạy dự án:
+| Setting | Purpose |
+|---|---|
+| `ConnectionStrings:DefaultConnection` | Actual connection key read by Program.cs; `DBConnection` is not used |
+| `Jwt:Issuer`, `Jwt:Audience` | Values used when issuing and validating SportHub JWTs |
+| `Jwt:Key` | Signing key, at least 32 UTF-8 bytes |
+| `Jwt:ExpirationMinutes` | Token lifetime; base configuration uses 1440 minutes |
+| `Cors:AllowedOrigins` | Permitted frontend origins; local defaults include localhost:5500 and 127.0.0.1:5500 |
+| `SeedSampleData` | Enables Development demo administrator synchronization and initial field data |
+| `DemoAdmin:Email`, `DemoAdmin:Password` | Demo website credentials; separate from SQL Server login |
+| `Google:ClientId` | Optional Google Web Client ID for ID-token verification |
+
+For the normal builder configuration, later sources override earlier ones: base JSON, environment-specific JSON, Development User Secrets, environment variables, then command-line arguments. `appsettings.Development.json` currently selects LocalDB. Therefore use the explicit environment variable above for the submitted `sa` setup, or align the JSON files and any existing overrides.
+
+Development generates a temporary signing key if the configured JWT key is missing/too short. Set a stable key in User Secrets as shown in the quickstart to avoid invalidating logins on every restart. Production requires a valid configured key and does not automatically initialize/seed the database or expose Swagger.
+
+The JWT validation callback loads the current user from the database and rejects inactive/missing users or a role that no longer matches the token. Sign in again after a role change.
+
+## Initialization and lifecycle
+
+`DbInitializer` runs in Development. It applies pending EF migrations if any are available; otherwise it calls `EnsureCreated`, then runs the project's schema upgrade logic. The repository supplies versioned SQL scripts rather than a complete EF migration-history workflow; do not assume `dotnet ef database update` replaces those scripts for an existing database.
+
+When sample seeding is enabled, it creates or synchronizes the configured demo admin, including password, role, and active status. It seeds fields only when the fields table is empty. With seeding disabled, Development schema initialization still runs.
+
+`BookingMatchLifecycleService` performs a sweep approximately every 60 seconds while the API runs: releasing expired holds, closing elapsed bookings, and processing eligible score-confirmation deadlines. This is not an external scheduler that runs while the application is stopped.
+
+## Source organization
+
+| Directory | Responsibility |
+|---|---|
+| `Controllers` | Routes, request/response handling, authentication and role attributes |
+| `Services` | Booking, venue, match, social, notification, authentication and ownership rules |
+| `Repositories` | Query and persistence operations for the main entities |
+| `Data` | DbContext mappings and initialization/upgrade logic |
+| `Models` | Database entities and role/settings models |
+| `DTOs` | Request/response shapes and input validation |
+| `Middleware` | API error responses and TimeOnly JSON conversion |
+| `wwwroot/uploads` | Public uploaded assets such as field/avatar images |
+
+The current submission also stores venue-verification and ownership-claim documents privately under `App_Data/verification-documents`, with authenticated download endpoints. A database backup does not include these filesystem assets.
+
+## API overview
+
+Swagger is the authoritative browsable list of request schemas and endpoints for the running build. The table below summarizes representative routes; service-level ownership checks apply in addition to role attributes.
+
+| Area | Representative endpoints | Access/behavior |
+|---|---|---|
+| Authentication | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` | Public registration/login; authenticated current profile |
+| Profile editing | `PUT /api/auth/me/profile`, `POST /api/auth/me/avatar` | Current user; editable name/address/bio and avatar. Profile DTO does not allow email/phone changes |
+| Public profiles | `GET /api/users/{userId}/profile` | Authenticated; supported role-pair rules |
+| Field discovery | `GET /api/fields`, `GET /api/fields/search`, `GET /api/fields/{id}` | Public data |
+| Field management | `GET /api/fields/manage`, `POST /api/fields`, `PUT /api/fields/{id}` | ADMIN or OWNER; owners restricted to their own fields |
+| Community venues | `POST /api/fields/community-suggest`, `POST /api/fields/{id}/claim`, `POST /api/fields/{id}/report` | Authenticated requests, followed by applicable admin review |
+| Verification | `PATCH /api/admin/fields/{fieldId}/verify`, `PATCH /api/admin/field-claims/{claimId}/review` | ADMIN |
+| Personal bookings | `POST /api/bookings`, `GET /api/bookings/me`, `PUT /api/bookings/{id}`, `PATCH /api/bookings/{id}/cancel` | Authenticated; updates/cancellation require the booking creator or ADMIN, not merely the OWNER role |
+| Field schedule | `GET /api/bookings/field/{fieldId}` | Public schedule |
+| Owner decisions | `GET /api/owner/bookings`, `PATCH /api/owner/bookings/{id}/confirm`, `PATCH /api/owner/bookings/{id}/reject` | OWNER, restricted by field ownership |
+| Admin decisions | `PATCH /api/admin/bookings/{id}/confirm`, `PATCH /api/admin/bookings/{id}/reject` | ADMIN |
+| Role management | `GET /api/admin/users`, `PATCH /api/admin/users/{id}/role` | ADMIN; changing the current admin's own role is restricted |
+| Matches | `POST /api/matches`, `POST /api/matches/{id}/join`, `POST /api/matches/{id}/leave` | Authenticated; participation/business checks |
+| Match results | `POST /api/matches/{id}/score/propose`, `POST /api/matches/{id}/score/confirm`, `POST /api/matches/{id}/score/dispute` | Participant/administrative rules enforced in service; submitting a score does not normally finalize it immediately |
+| Result resolution | `PATCH /api/matches/{id}/score/resolve` | ADMIN/OWNER with applicable service-level authority checks |
+| Leaderboard | `GET /api/matches/leaderboard` | Public, including sport-specific Elo |
+| Friendships | `POST /api/social/requests/{targetUserId}`, `PATCH /api/social/requests/{requestId}/accept` | Authenticated; only the recipient can accept |
+| Messaging | `GET` or `POST /api/social/conversations/{otherUserId}/messages` | Accepted friendship required |
+| Notifications | `GET /api/notifications/me`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read` | Current user's notifications; list returns up to 50 latest entries |
+| Announcements/feedback | `POST /api/notifications/announcements`, `POST /api/notifications/feedback` | Admin announcements; CUSTOMER/OWNER feedback (ADMIN feedback is rejected) |
+
+The legacy `PATCH /api/matches/{id}/result` delegates to the score-proposal workflow. Ranked results depend on eligible partner venues and the scoring rules; friendly matches do not automatically affect Elo.
+
+## Google sign-in (optional)
+
+The frontend uses Google Identity Services. It sends the resulting ID token to `POST /api/auth/google`; the backend verifies it and issues a SportHub JWT. The server identifies linked Google accounts using `users.google_sub`. New users receive CUSTOMER. Existing email-account linking is subject to the checks in `AuthService`.
+
+1. Create a Google OAuth Web application client for the demo.
+2. Add the actual frontend origins, typically `http://127.0.0.1:5500` and `http://localhost:5500`.
+3. From the project root, set:
 
    ```powershell
-   dotnet restore
-   dotnet run
+   dotnet user-secrets set 'Google:ClientId' 'YOUR_CLIENT_ID.apps.googleusercontent.com' --project Backend/SportHub.API/SportHub.API.csproj
    ```
 
-   - API mặc định lắng nghe tại: `http://localhost:8081`
-   - Swagger UI (Development): `http://localhost:8081/swagger`
-   - Health check: `http://localhost:8081/api/health` và `http://localhost:8081/api/fields/health`
-   - Tài khoản Admin mặc định môi trường Development (`SeedSampleData = true`):
-     - **Email:** `admin@sporthub.com`
-     - **Mật khẩu:** `Admin@123`
+4. For an older database, apply the relevant Google-auth SQL upgrade. Restart the API and reload the frontend.
 
-### Đăng nhập/đăng ký bằng Google
+This integration uses a Google ID token, not a server-side OAuth client-secret exchange. Client ID is public configuration; no client secret is required by this flow. Normal email/password registration and login can be demonstrated without Google configuration.
 
-SportHub dùng Google Identity Services ở frontend, xác minh ID token ở backend và sau đó vẫn cấp JWT SportHub. Tài khoản đăng ký mới qua Google được tạo với role `CUSTOMER`; tài khoản trùng email chỉ tự liên kết khi Google là nguồn xác minh email có thẩm quyền (Gmail hoặc Google Workspace). Backend lưu Google `sub` vào `users.google_sub` để nhận diện tài khoản ổn định.
+## Error handling and test scope
 
-1. Tạo OAuth Client ID loại **Web application** trong Google Cloud Console. Thêm origin của frontend đang chạy, thường là `http://127.0.0.1:5500` và `http://localhost:5500`.
-2. Trong thư mục `Backend/SportHub.API`, lưu Client ID vào User Secrets:
+`ApiExceptionMiddleware` returns structured errors. Invalid JWTs produce 401 and role/ownership denials normally produce 403. In the recorded test run, incorrect login credentials produced 400 via `ArgumentException`; that differed from the test's expected 401 and is documented as a contract discrepancy. Do not describe it as a successful unauthorized login.
 
-   ```powershell
-   dotnet user-secrets set "Google:ClientId" "YOUR_CLIENT_ID.apps.googleusercontent.com"
-   ```
-
-3. Với database đã tồn tại, chạy `Database/migrations/20261120_add_google_auth.sql` trong SSMS trên đúng database `SportHubDb`. Nếu khởi tạo database mới từ `Database/schema.sql`, cột và chỉ mục này đã có sẵn.
-4. Khởi động lại API và tải lại trang frontend. Nút Google xuất hiện trong tab đăng nhập và đăng ký khi backend có Client ID.
-
-Client ID là giá trị công khai được gửi tới trình duyệt; không dùng OAuth client secret ở frontend.
-
-## Danh sách Endpoint chính
-
-| Nhóm | Method & Route | Quyền truy cập | Mô tả |
-|---|---|---|---|
-| Auth | `POST /api/auth/register` | Public | Đăng ký tài khoản mới & cấp JWT |
-| Auth | `POST /api/auth/login` | Public | Đăng nhập & cấp JWT |
-| Auth | `GET /api/auth/google/config` | Public | Trả trạng thái cấu hình và Google Web Client ID công khai cho nút Google |
-| Auth | `POST /api/auth/google` | Public | Xác minh Google ID token, đăng ký/đăng nhập và cấp JWT SportHub |
-| Auth | `GET /api/auth/me` | Authenticated | Lấy hồ sơ người dùng hiện tại |
-| Auth | `PUT /api/auth/me/profile` | Authenticated | Cập nhật tên, điện thoại, địa chỉ và bio của tài khoản hiện tại |
-| Auth | `POST /api/auth/me/avatar` | Authenticated | Upload ảnh đại diện JPG/PNG/WebP, tối đa 2 MB |
-| Fields | `GET /api/fields` | Public | Danh sách tất cả sân |
-| Fields | `GET /api/fields/available` | Public | Danh sách sân đang mở đặt |
-| Fields | `GET /api/fields/{id}` | Public | Chi tiết sân theo ID |
-| Fields | `GET /api/fields/city/{city}` | Public | Lọc sân khả dụng theo thành phố |
-| Fields | `GET /api/fields/sport/{sportType}` | Public | Lọc sân khả dụng theo môn thể thao |
-| Fields | `GET /api/fields/search` | Public | Tìm kiếm đa tiêu chí (city, sportType, giá, tiện ích, khung giờ trống) |
-| Fields | `POST /api/fields` | `ADMIN`, `OWNER` | Tạo sân mới |
-| Fields | `PUT /api/fields/{id}` | `ADMIN`, `OWNER` | Cập nhật thông tin sân |
-| Fields | `POST /api/fields/{id}/image` | `ADMIN`, `OWNER` | Upload ảnh sân vào `wwwroot/uploads/fields/` |
-| Fields | `DELETE /api/fields/{id}` | `ADMIN` | Xóa sân |
-| Bookings | `GET /api/bookings/field/{fieldId}` | Public | Xem lịch đã đặt của một sân |
-| Bookings | `GET /api/bookings/me` | Authenticated | Lịch đặt sân của tôi |
-| Bookings | `POST /api/bookings` | Authenticated | Đặt sân / giữ chỗ (kiểm soát xung đột qua `Serializable` transaction) |
-| Bookings | `PUT /api/bookings/{bookingId}` | Owner / `ADMIN` | Cập nhật thời gian, sân và thông tin liên hệ; kiểm tra lại xung đột |
-| Bookings | `PATCH /api/bookings/{bookingId}/cancel` | Owner / `ADMIN` | Hủy lượt đặt sân |
-| Bookings | `GET /api/bookings` | `ADMIN` | Truy vấn toàn bộ booking |
-| Admin | `GET /api/admin/bookings` | `ADMIN` | Quản lý danh sách booking |
-| Admin | `GET /api/admin/revenue/summary` | `ADMIN` | Tổng hợp số lượng & doanh thu |
-| Admin users | `GET /api/admin/users` | `ADMIN` | Xem danh sách tài khoản và role (không trả mật khẩu) |
-| Admin users | `PATCH /api/admin/users/{id}/role` | `ADMIN` | Đổi role `CUSTOMER`, `OWNER` hoặc `ADMIN`; người dùng cần đăng nhập lại |
-| Admin | `PATCH /api/admin/bookings/{bookingId}/confirm` | `ADMIN` | Xác nhận booking |
-| Admin | `PATCH /api/admin/bookings/{bookingId}/reject` | `ADMIN` | Từ chối booking đang chờ và gửi thông báo cho người đặt |
-
-Các cột `bio` và `avatar_url` được thêm tự động khi khởi chạy môi trường Development. Với môi trường khác, chạy `Database/migrations/20261119_add_user_profile_fields.sql` một lần trước khi chạy phiên bản mới.
-| Owner | `GET /api/owner/bookings` | `OWNER` | Xem booking thuộc các sân do chủ sân sở hữu |
-| Owner | `PATCH /api/owner/bookings/{bookingId}/confirm` | `OWNER` | Xác nhận booking của sân mình; backend kiểm tra xung đột |
-| Owner | `PATCH /api/owner/bookings/{bookingId}/reject` | `OWNER` | Từ chối booking của sân mình và gửi thông báo cho người đặt |
-| Notifications | `GET /api/notifications/me` | Authenticated | Xem tối đa 50 thông báo gần nhất của tài khoản |
-| Notifications | `PATCH /api/notifications/{id}/read` | Authenticated | Đánh dấu thông báo của chính tài khoản đã đọc |
-
-Admin Dashboard có mục **Tài khoản & phân quyền** để đổi role; khi chỉnh sửa sân, admin cũng có thể gán hoặc bỏ gán OWNER cho sân. Chủ sân chỉ xem sân/booking được gán đúng `owner_id`.
-| Matches | `GET /api/matches` | Public | Danh sách trận giao lưu/thách đấu |
-| Matches | `POST /api/matches` | Authenticated | Tạo trận giao lưu mới |
-| Matches | `POST /api/matches/{id}/join` | Authenticated | Tham gia trận đấu đang mở |
-| Matches | `PATCH /api/matches/{id}/result` | Host / `ADMIN` | Ghi nhận tỉ số & cập nhật điểm Elo |
-| Matches | `GET /api/matches/leaderboard` | Public | Bảng xếp hạng Elo khu vực |
+See the separately supplied testing report for the 26 November 2026 results. Merely building this project is not equivalent to running the API tests or UI/security/performance tests.
